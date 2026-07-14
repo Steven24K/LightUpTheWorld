@@ -446,12 +446,25 @@ struct AnimationBuilder
 
   AnimationBuilder repeat(int n) const
   {
-    return AnimationBuilder(new Repeat(n, machine));
+    return then(new Repeat(n, machine));
+  }
+
+  AnimationBuilder repeat(std::function<AnimationBuilder(const AnimationBuilder &, const int &)> f, int n) const
+  {
+    AnimationBuilder result = AnimationBuilder();
+    int i = 0;
+    while (i < n)
+    {
+      auto action = f(result.machine, i).build();
+      result = result.then(action);
+      i++;
+    }
+    return then(result.machine);
   }
 
   AnimationBuilder repeatUntil(std::function<bool()> p) const
   {
-    return AnimationBuilder(new RepeatUntil(p, machine));
+    return then(new RepeatUntil(p, machine));
   }
 
   AnimationBuilder setPixel(int pos, CRGB color) const
@@ -466,7 +479,7 @@ struct AnimationBuilder
   {
     return call([color, start, end]()
                 {
-      if (start >= 0 && end < NUM_LEDS) {
+      if (start >= 0 && end <= NUM_LEDS) {
         for (int i = start; i < end; i++) {
           LED_ARRAY[i] = color;
         }
@@ -485,6 +498,12 @@ struct AnimationBuilder
   {
     return call([]()
                 { fl::fill_solid(LED_ARRAY, NUM_LEDS, CRGB::Black); });
+  }
+
+  AnimationBuilder fill(CRGB color) const
+  {
+    return call([color]()
+                { fl::fill_solid(LED_ARRAY, NUM_LEDS, color); });
   }
 
   AnimationBuilder fadeBy(uint8_t amount) const
@@ -584,22 +603,12 @@ void setup()
   };
 
   program = animation
-                .slice(CRGB::Red, 0, 25)
-                .slice(CRGB::White, 25, 45)
-                .slice(CRGB::Blue, 45, 70)
-                .wait(2000)
-                .clear()
-                .group(
-                    [](const AnimationBuilder &builder)
+                .repeat(
+                    [](const AnimationBuilder &builder, int i)
                     {
-                      return builder
-                          .slice(CRGB::Red, 0, 25)
-                          .slice(CRGB::White, 25, 45)
-                          .slice(CRGB::Blue, 45, 70)
-                          .wait(400)
-                          .clear()
-                          .repeat(5);
-                    })
+                      return builder.slice(CRGB::Red, 0, 25).slice(CRGB::White, 25, 45).slice(CRGB::Blue, 45, 71).wait(5000 / (i + 1)).fill(CRGB::Orange);
+                    },
+                    5)
 
                 .forkJoin(
                     [](const AnimationBuilder &builder)
@@ -620,11 +629,11 @@ void setup()
                           .any(
                               [](const AnimationBuilder &builder)
                               {
-                                return builder.slice(CRGB::AliceBlue, 0, 20).wait(500).clear().wait(500).repeat(3);
+                                return builder.slice(CRGB::Green, 0, 20).wait(500).clear().wait(500).repeat(3);
                               },
                               [](const AnimationBuilder &builder)
                               {
-                                return builder.wait(100).slice(CRGB::Purple, 40, 60).wait(500).clear().wait(500).repeat(6);
+                                return builder.wait(100).slice(CRGB::Purple, 51, 71).wait(500).clear().wait(500).repeat(6);
                               })
                           .clear();
                     },
@@ -663,7 +672,7 @@ void setup()
                     {
                       return builder.rainbow();
                     })
-                
+
                 .clear()
                 .pride()
                 .build();
