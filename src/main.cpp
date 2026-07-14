@@ -609,32 +609,21 @@ void setup()
                       return builder.slice(CRGB::Red, 0, 25).slice(CRGB::White, 25, 45).slice(CRGB::Blue, 45, 71).wait(5000 / (i + 1)).fill(CRGB::Orange);
                     },
                     5)
+                .clear()
 
                 .forkJoin(
                     [](const AnimationBuilder &builder)
                     {
                       return builder
-                          .setPixel(0, CHSV(50, 255, 255))
-                          .wait(250)
-                          .setPixel(1, CHSV(55, 255, 255))
-                          .wait(250)
-                          .setPixel(2, CHSV(60, 255, 255))
-                          .wait(250)
-                          .setPixel(3, CHSV(60, 255, 255))
-                          .wait(250)
-                          .setPixel(4, CHSV(60, 255, 255))
-                          .wait(250)
+                          .repeat([](const AnimationBuilder &builder, int i)
+                                  { return builder.setPixel(i, CHSV(50 + i, 255, 255)).wait(250 - i); },
+                                  10)
+                          .wait(500)
                           .clear()
 
-                          .any(
-                              [](const AnimationBuilder &builder)
-                              {
-                                return builder.slice(CRGB::Green, 0, 20).wait(500).clear().wait(500).repeat(3);
-                              },
-                              [](const AnimationBuilder &builder)
-                              {
-                                return builder.wait(100).slice(CRGB::Purple, 51, 71).wait(500).clear().wait(500).repeat(6);
-                              })
+                          .any([](const AnimationBuilder &builder)
+                               { return builder.slice(CRGB::Green, 0, 20).wait(500).clear().wait(500).repeat(3); }, [](const AnimationBuilder &builder)
+                               { return builder.wait(100).slice(CRGB::Purple, 51, 71).wait(500).clear().wait(500).repeat(6); })
                           .clear();
                     },
                     [](const AnimationBuilder &builder)
@@ -666,7 +655,7 @@ void setup()
                 .forkJoin(
                     [](const AnimationBuilder &builder)
                     {
-                      return builder.wait(5000);
+                      return builder.wait(10000);
                     },
                     [](const AnimationBuilder &builder)
                     {
