@@ -1,383 +1,33 @@
 #include <FastLED.h>
+#include <StateMachine.h>
 
-#define NUM_LEDS 71
 #define LED_PIN 2
+#define NUM_LEDS 28 // 71
+
+#define WIDTH 4
+#define HEIGHT 7
 
 CRGB LED_ARRAY[NUM_LEDS];
-
-struct StateMachine
-{
-  bool busy = true;
-
-  virtual void update() = 0;
-
-  virtual void reset()
-  {
-    busy = true;
-  }
-
-  virtual ~StateMachine() {}
-};
-
-struct IdentityMachine : StateMachine
-{
-  void update() override
-  {
-    this->busy = false;
-  }
-};
-
-struct Then : StateMachine
-{
-  StateMachine *a;
-  StateMachine *b;
-  StateMachine *current;
-
-  Then(StateMachine *s1, StateMachine *s2)
-      : a(s1), b(s2), current(s1) {}
-
-  void update() override
-  {
-    if (!this->busy)
-      return;
-
-    current->update();
-
-    if (!current->busy)
-    {
-      if (current == a)
-        current = b;
-      else
-        this->busy = false;
-    }
-  }
-
-  void reset() override
-  {
-    a->reset();
-    b->reset();
-    current = a;
-    this->busy = true;
-  }
-};
-
-struct Group : StateMachine
-{
-  StateMachine *a;
-
-  Group(StateMachine *s1)
-      : a(s1) {}
-
-  void update() override
-  {
-    if (!this->busy)
-      return;
-
-    a->update();
-
-    if (!a->busy)
-    {
-      this->busy = false;
-    }
-  }
-
-  void reset() override
-  {
-    a->reset();
-    this->busy = true;
-  }
-};
-
-struct Any : StateMachine
-{
-  StateMachine *a;
-  StateMachine *b;
-
-  Any(StateMachine *s1, StateMachine *s2)
-      : a(s1), b(s2) {}
-
-  void update() override
-  {
-    if (!this->busy)
-      return;
-
-    if (a->busy)
-      a->update();
-    if (b->busy)
-      b->update();
-
-    this->busy = (a->busy || b->busy);
-  }
-
-  void reset() override
-  {
-    a->reset();
-    b->reset();
-    this->busy = true;
-  }
-};
-
-struct All : StateMachine
-{
-  StateMachine *a;
-  StateMachine *b;
-
-  All(StateMachine *s1, StateMachine *s2)
-      : a(s1), b(s2) {}
-
-  void update() override
-  {
-    if (!this->busy)
-      return;
-
-    if (a->busy)
-      a->update();
-    if (b->busy)
-      b->update();
-
-    this->busy = (a->busy && b->busy);
-  }
-
-  void reset() override
-  {
-    a->reset();
-    b->reset();
-    this->busy = true;
-  }
-};
-
-struct Race : StateMachine
-{
-  StateMachine *a;
-  StateMachine *b;
-
-  Race(StateMachine *s1, StateMachine *s2)
-      : a(s1), b(s2) {}
-
-  void update() override
-  {
-    if (!this->busy)
-      return;
-
-    if (a->busy)
-      a->update();
-    if (b->busy)
-      b->update();
-
-    if (!a->busy || !b->busy)
-    {
-      a->busy = false;
-      b->busy = false;
-      this->busy = false;
-    }
-  }
-
-  void reset() override
-  {
-    a->reset();
-    b->reset();
-    this->busy = true;
-  }
-};
-
-struct ForkJoin : StateMachine
-{
-  StateMachine *mainBranch;
-  StateMachine *sideBranch;
-
-  ForkJoin(StateMachine *mainB, StateMachine *sideB)
-      : mainBranch(mainB), sideBranch(sideB) {}
-
-  void update() override
-  {
-    if (!this->busy)
-      return;
-
-    if (sideBranch->busy)
-      sideBranch->update();
-
-    if (mainBranch->busy)
-      mainBranch->update();
-
-    if (!mainBranch->busy)
-      this->busy = false;
-  }
-
-  void reset() override
-  {
-    mainBranch->reset();
-    sideBranch->reset();
-    this->busy = true;
-  }
-};
-
-struct Repeat : StateMachine
-{
-  StateMachine *inner;
-  int count, current = 0;
-
-  Repeat(int c, StateMachine *m)
-      : count(c), inner(m) {}
-
-  void update() override
-  {
-    if (current < count)
-    {
-      inner->update();
-      if (!inner->busy)
-      {
-        current++;
-        if (current < count)
-          inner->reset();
-      }
-    }
-    else
-    {
-      this->busy = false;
-    }
-  }
-
-  void reset() override
-  {
-    current = 0;
-    inner->reset();
-    this->busy = true;
-  }
-};
-
-struct RepeatUntil : StateMachine
-{
-  StateMachine *inner;
-  std::function<bool()> predicate;
-
-  RepeatUntil(std::function<bool()> p, StateMachine *m)
-      : predicate(p), inner(m)
-  {
-    this->busy = true;
-  }
-
-  void update() override
-  {
-    if (!this->busy)
-      return;
-
-    inner->update();
-
-    if (!inner->busy)
-    {
-      if (predicate())
-      {
-        inner->reset();
-      }
-      else
-      {
-        this->busy = false;
-      }
-    }
-  }
-
-  void reset() override
-  {
-    inner->reset();
-    this->busy = true;
-  }
-};
-
-struct Wait : StateMachine
-{
-  unsigned long duration, start;
-  bool running = false;
-
-  Wait(unsigned long ms)
-      : duration(ms) {}
-
-  void update() override
-  {
-    if (!this->busy)
-      return;
-
-    if (!running)
-    {
-      start = millis();
-      running = true;
-    }
-
-    if (millis() - start >= duration)
-    {
-      this->busy = false;
-      running = false;
-    }
-  }
-};
-
-struct Call : StateMachine
-{
-  std::function<void()> fn;
-
-  Call(std::function<void()> f)
-      : fn(f) {}
-
-  void update() override
-  {
-    fn();
-    this->busy = false;
-  }
-
-  void reset() override
-  {
-    this->busy = true;
-  }
-};
-
-struct Effect : StateMachine
-{
-  std::function<void()> fn;
-
-  Effect(std::function<void()> f)
-      : fn(f) {}
-
-  void update() override
-  {
-    fn();
-    this->busy = true;
-  }
-};
-
-struct CometMachine : StateMachine
-{
-  float pos, speed, start;
-  CRGB color;
-  CometMachine(CRGB clr, float spd, float st = 0)
-      : color(clr), pos(st), speed(spd), start(st) {}
-
-  void update() override
-  {
-    if (!this->busy)
-      return;
-
-    pos += speed;
-    int head = (int)pos;
-
-    if (head >= 0 && head < NUM_LEDS)
-      LED_ARRAY[head] = color;
-
-    if ((speed > 0 && pos >= NUM_LEDS) || (speed < 0 && pos < 0))
-      this->busy = false;
-  }
-
-  void reset() override
-  {
-    pos = start;
-    this->busy = true;
-  }
-};
-
+int BRIGHTNESS = 100;
+StateMachine *program;
 struct AnimationBuilder
 {
   StateMachine *machine;
 
   AnimationBuilder(StateMachine *m = new IdentityMachine())
       : machine(m) {}
+
+  int get_index(int x, int y) const
+  {
+    if (y % 2 == 0)
+    {
+      return y * WIDTH + x;
+    }
+    else
+    {
+      return y * WIDTH + (WIDTH - 1 - x);
+    }
+  }
 
   AnimationBuilder then(StateMachine *next) const
   {
@@ -467,19 +117,25 @@ struct AnimationBuilder
     return then(new RepeatUntil(p, machine));
   }
 
+  AnimationBuilder setBrightness(int b) const
+  {
+    return call([this, b]()
+                { BRIGHTNESS = b; });
+  }
+
   AnimationBuilder setPixel(int pos, CRGB color) const
   {
-    return call([pos, color]()
+    return call([this, pos, color]()
                 {
       if (pos >= 0 && pos < NUM_LEDS)
         LED_ARRAY[pos] = color; });
   }
 
-  AnimationBuilder slice(CRGB color, int start = 0, int end = NUM_LEDS) const
+  AnimationBuilder slice(CRGB color, int start, int end) const
   {
-    return call([color, start, end]()
+    return call([this, color, start, end]()
                 {
-      if (start >= 0 && end <= NUM_LEDS) {
+      if (start >= 0 && end <= NUM_LEDS && start < end) {
         for (int i = start; i < end; i++) {
           LED_ARRAY[i] = color;
         }
@@ -488,7 +144,7 @@ struct AnimationBuilder
 
   AnimationBuilder unsetPixel(int pos) const
   {
-    return call([pos]()
+    return call([this, pos]()
                 {
       if (pos >= 0 && pos < NUM_LEDS)
         LED_ARRAY[pos] = CRGB::Black; });
@@ -496,25 +152,25 @@ struct AnimationBuilder
 
   AnimationBuilder clear() const
   {
-    return call([]()
+    return call([this]()
                 { fl::fill_solid(LED_ARRAY, NUM_LEDS, CRGB::Black); });
   }
 
   AnimationBuilder fill(CRGB color) const
   {
-    return call([color]()
+    return call([this, color]()
                 { fl::fill_solid(LED_ARRAY, NUM_LEDS, color); });
   }
 
   AnimationBuilder fadeBy(uint8_t amount) const
   {
-    return effect([amount]()
+    return effect([this, amount]()
                   { fl::fadeToBlackBy(LED_ARRAY, NUM_LEDS, amount); });
   }
 
   AnimationBuilder glitch() const
   {
-    return effect([]()
+    return effect([this]()
                   {
       if (random8() > 240) {
         int idx = random16(NUM_LEDS);
@@ -524,13 +180,13 @@ struct AnimationBuilder
 
   AnimationBuilder rainbow() const
   {
-    return effect([]()
+    return effect([this]()
                   { fl::fill_rainbow(LED_ARRAY, NUM_LEDS, 0, 7); });
   }
 
   AnimationBuilder pride() const
   {
-    return effect([]()
+    return effect([this]()
                   {
                     uint16_t sPseudotime = 0;
                     uint16_t sLastMillis = 0;
@@ -541,7 +197,7 @@ struct AnimationBuilder
                     uint16_t brightnessthetainc16 = beatsin88(203, (25 * 256), (40 * 256));
                     uint8_t msmultiplier = beatsin88(147, 23, 60);
 
-                    uint16_t hue16 = sHue16;  //gHue * 256;
+                    uint16_t hue16 = sHue16;
                     uint16_t hueinc16 = beatsin88(113, 1, 3000);
 
                     uint16_t ms = millis();
@@ -571,9 +227,62 @@ struct AnimationBuilder
                     } });
   }
 
-  AnimationBuilder comet(CRGB color, float speed, float start = 0) const
+  AnimationBuilder juggle() const
   {
-    return then(new CometMachine(color, speed, start));
+    return any(
+        [](const AnimationBuilder &builder)
+        {
+          return builder.fadeBy(55);
+        },
+        [](const AnimationBuilder &builder)
+        {
+          return builder.effect([]()
+                                {
+                                  uint8_t dothue = 0;
+                                  for (int i = 0; i < 8; i++) {
+                                    LED_ARRAY[beatsin16(i + 7, 0, NUM_LEDS - 1)] |= CHSV(dothue, 200, 255);
+                                    dothue += 32;
+                                  } });
+        });
+  }
+
+  AnimationBuilder sliceJuggle(int start, int end) const
+  {
+    return any(
+        [](const AnimationBuilder &builder)
+        {
+          return builder.fadeBy(55);
+        },
+        [start, end](const AnimationBuilder &builder)
+        {
+          return builder.effect([start, end]()
+                                {
+                                  uint8_t dothue = 0;
+                                  for (int i = 0; i < 8; i++) {
+                                    LED_ARRAY[beatsin16(i + 7, start, end - 1)] |= CHSV(dothue, 200, 255);
+                                    dothue += 32;
+                                  } });
+        });
+  }
+
+  AnimationBuilder draw_line_h(int y, CRGB color) const
+  {
+    return call([this, y, color]()
+                {
+                    for (int x = 0; x < WIDTH; x++) {
+                      int idx = get_index(x, y);
+                      LED_ARRAY[idx] = color;
+                    } });
+  }
+
+  AnimationBuilder draw_line_v(int x, CRGB color) const
+  {
+    return call([this, x, color]()
+                {
+                    for (int y = 0; y < HEIGHT; y++) {
+                      int idx = get_index(x, y);
+                      LED_ARRAY[idx] = color;
+                    } });
   }
 
   StateMachine *build() const
@@ -583,94 +292,103 @@ struct AnimationBuilder
 
   void apply() const
   {
-    FastLED.setBrightness(100);
+    FastLED.setBrightness(BRIGHTNESS);
     FastLED.show();
     FastLED.delay(60);
   }
 };
 
-StateMachine *program;
 AnimationBuilder animation;
 
 void setup()
 {
-  // put your setup code here, to run once:
   FastLED.addLeds<WS2812B, LED_PIN, GRB>(LED_ARRAY, NUM_LEDS);
 
-  bool isTrue = []()
-  {
-    return true;
-  };
-
   program = animation
-                .repeat(
-                    [](const AnimationBuilder &builder, int i)
-                    {
-                      return builder.slice(CRGB::Red, 0, 25).slice(CRGB::White, 25, 45).slice(CRGB::Blue, 45, 71).wait(5000 / (i + 1)).fill(CRGB::Orange);
-                    },
-                    5)
-                .clear()
+                .fill(CRGB::OrangeRed)
+                .wait(4000)
 
-                .forkJoin(
-                    [](const AnimationBuilder &builder)
-                    {
-                      return builder
-                          .repeat([](const AnimationBuilder &builder, int i)
-                                  { return builder.setPixel(i, CHSV(50 + i, 255, 255)).wait(250 - i); },
-                                  10)
-                          .wait(500)
-                          .clear()
+                .group([](const AnimationBuilder &rainbowGroupH)
+                       { return rainbowGroupH
+                             .repeat([](const AnimationBuilder &horizontal_rainbow, const int &i)
+                                     {
+                                        CRGB rainbowColors[7] = {CRGB::Red, CRGB::Orange, CRGB::Yellow, CRGB::Green, CRGB::Blue, CRGB::Indigo, CRGB::Violet};
+                                        return horizontal_rainbow
+                                            .draw_line_h(i, rainbowColors[i])
+                                            .wait(300); },
+                                     7)
+                             .clear()
+                             .repeat(4); })
 
-                          .any([](const AnimationBuilder &builder)
-                               { return builder.slice(CRGB::Green, 0, 20).wait(500).clear().wait(500).repeat(3); }, [](const AnimationBuilder &builder)
-                               { return builder.wait(100).slice(CRGB::Purple, 51, 71).wait(500).clear().wait(500).repeat(6); })
-                          .clear();
-                    },
-                    [](const AnimationBuilder &builder)
-                    {
-                      return builder.glitch();
-                    })
+                .group([](const AnimationBuilder &rainbowGroupV)
+                       { return rainbowGroupV
+                             .repeat([](const AnimationBuilder &vertical_rainbow, const int &i)
+                                     {
+                                        CRGB rainbowColors[4] = {CRGB::Red, CRGB::Orange, CRGB::Indigo, CRGB::Violet};
+                                        return vertical_rainbow
+                                            .draw_line_v(i, rainbowColors[i])
+                                            .wait(300); },
+                                     4)
+                             .clear()
+                             .repeat(7); })
 
                 .race(
-                    [](const AnimationBuilder &builder)
+                    [](const AnimationBuilder &fst)
                     {
-                      return builder.fadeBy(56);
+                      return fst.slice(CRGB::Green, 16, 28).wait(5000);
                     },
-                    [](const AnimationBuilder &builder)
+                    [](const AnimationBuilder &snd)
                     {
-                      return builder.any(
-                                        [](const AnimationBuilder &builder)
-                                        {
-                                          return builder.comet(CHSV(75, 255, 255), 0.5f, 0);
-                                        },
-                                        [](const AnimationBuilder &builder)
-                                        {
-                                          return builder.comet(CHSV(160, 255, 255), -0.54f, NUM_LEDS - 1);
-                                        })
-                          .repeat(5);
+                      return snd.sliceJuggle(0, 16);
                     })
-
-                .clear()
 
                 .forkJoin(
-                    [](const AnimationBuilder &builder)
+                    [](const AnimationBuilder &main)
                     {
-                      return builder.wait(10000);
+                      return main
+                          .fill(CRGB::Orange)
+                          .wait(3000)
+
+                          .fill(CRGB::Red)
+                          .wait(2000)
+                          .fill(CRGB::White)
+                          .wait(2000)
+                          .fill(CRGB::Blue)
+                          .wait(2000)
+                          .repeat(3);
                     },
-                    [](const AnimationBuilder &builder)
+                    [](const AnimationBuilder &side)
                     {
-                      return builder.rainbow();
+                      return side.juggle();
                     })
 
                 .clear()
+                .wait(500)
+
+                .race(
+                    [](const AnimationBuilder &main)
+                    {
+                      return main
+                          .slice(CRGB::Red, 16, 28)
+                          .slice(CRGB::White, 8, 16)
+                          .slice(CRGB::Blue, 0, 8)
+                          .wait(8000);
+                    },
+                    [](const AnimationBuilder &side)
+                    {
+                      return side.wait(5000).fadeBy(100);
+                    })
+
                 .pride()
+
                 .build();
 }
 
 void loop()
 {
-  // put your main code here, to run repeatedly:
   if (program->busy)
+  {
     program->update();
+  }
   animation.apply();
 }
