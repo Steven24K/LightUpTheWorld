@@ -1,0 +1,12 @@
+{
+	"folders": [
+		{
+			"path": ".."
+		},
+		{
+			"name": "FastLEDMatrix",
+			"path": "../../FastLEDMatrix"
+		}
+	],
+	"settings": {}
+}

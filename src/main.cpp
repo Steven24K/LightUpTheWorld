@@ -2,19 +2,19 @@
 #include <StateMachine.h>
 
 #define LED_PIN 2
-#define NUM_LEDS 28 // 71
+#define NUM_LEDS 59
 
-#define WIDTH 4
-#define HEIGHT 7
+#define WIDTH 29
+#define HEIGHT 2
 
 CRGB LED_ARRAY[NUM_LEDS];
 int BRIGHTNESS = 100;
-StateMachine *program;
-struct AnimationBuilder
+
+struct LightBuilder
 {
   StateMachine *machine;
 
-  AnimationBuilder(StateMachine *m = new IdentityMachine())
+  LightBuilder(StateMachine *m = new IdentityMachine())
       : machine(m) {}
 
   int get_index(int x, int y) const
@@ -29,53 +29,53 @@ struct AnimationBuilder
     }
   }
 
-  AnimationBuilder then(StateMachine *next) const
+  LightBuilder then(StateMachine *next) const
   {
-    return AnimationBuilder(new Then(machine, next));
+    return LightBuilder(new Then(machine, next));
   }
 
-  AnimationBuilder group(std::function<AnimationBuilder(const AnimationBuilder &)> b) const
+  LightBuilder group(std::function<LightBuilder(const LightBuilder &)> b) const
   {
-    auto m = b(AnimationBuilder()).build();
+    auto m = b(LightBuilder()).build();
     return then(new Group(m));
   }
 
-  AnimationBuilder any(std::function<AnimationBuilder(const AnimationBuilder &)> b1, std::function<AnimationBuilder(const AnimationBuilder &)> b2) const
+  LightBuilder any(std::function<LightBuilder(const LightBuilder &)> b1, std::function<LightBuilder(const LightBuilder &)> b2) const
   {
-    auto m1 = b1(AnimationBuilder()).build();
-    auto m2 = b2(AnimationBuilder()).build();
+    auto m1 = b1(LightBuilder()).build();
+    auto m2 = b2(LightBuilder()).build();
     return then(new Any(m1, m2));
   }
 
-  AnimationBuilder all(std::function<AnimationBuilder(const AnimationBuilder &)> b1, std::function<AnimationBuilder(const AnimationBuilder &)> b2) const
+  LightBuilder all(std::function<LightBuilder(const LightBuilder &)> b1, std::function<LightBuilder(const LightBuilder &)> b2) const
   {
-    auto m1 = b1(AnimationBuilder()).build();
-    auto m2 = b2(AnimationBuilder()).build();
+    auto m1 = b1(LightBuilder()).build();
+    auto m2 = b2(LightBuilder()).build();
     return then(new All(m1, m2));
   }
 
-  AnimationBuilder race(std::function<AnimationBuilder(const AnimationBuilder &)> b1, std::function<AnimationBuilder(const AnimationBuilder &)> b2) const
+  LightBuilder race(std::function<LightBuilder(const LightBuilder &)> b1, std::function<LightBuilder(const LightBuilder &)> b2) const
   {
-    auto m1 = b1(AnimationBuilder()).build();
-    auto m2 = b2(AnimationBuilder()).build();
+    auto m1 = b1(LightBuilder()).build();
+    auto m2 = b2(LightBuilder()).build();
     return then(new Race(m1, m2));
   }
 
-  AnimationBuilder forkJoin(
-      std::function<AnimationBuilder(const AnimationBuilder &)> mainFn,
-      std::function<AnimationBuilder(const AnimationBuilder &)> sideFn) const
+  LightBuilder forkJoin(
+      std::function<LightBuilder(const LightBuilder &)> mainFn,
+      std::function<LightBuilder(const LightBuilder &)> sideFn) const
   {
-    auto mainB = mainFn(AnimationBuilder()).build();
-    auto sideB = sideFn(AnimationBuilder()).build();
+    auto mainB = mainFn(LightBuilder()).build();
+    auto sideB = sideFn(LightBuilder()).build();
     return then(new ForkJoin(mainB, sideB));
   }
 
-  AnimationBuilder call(std::function<void()> fn) const
+  LightBuilder call(std::function<void()> fn) const
   {
     return then(new Call(fn));
   }
 
-  AnimationBuilder callIf(
+  LightBuilder callIf(
       std::function<bool()> pred,
       std::function<void()> fn) const
   {
@@ -84,24 +84,24 @@ struct AnimationBuilder
       if (pred()) fn(); }));
   }
 
-  AnimationBuilder effect(std::function<void()> fn) const
+  LightBuilder effect(std::function<void()> fn) const
   {
     return then(new Effect(fn));
   }
 
-  AnimationBuilder wait(unsigned long ms) const
+  LightBuilder wait(unsigned long ms) const
   {
     return then(new Wait(ms));
   }
 
-  AnimationBuilder repeat(int n) const
+  LightBuilder repeat(int n) const
   {
     return then(new Repeat(n, machine));
   }
 
-  AnimationBuilder repeat(std::function<AnimationBuilder(const AnimationBuilder &, const int &)> f, int n) const
+  LightBuilder repeat(std::function<LightBuilder(const LightBuilder &, const int &)> f, int n) const
   {
-    AnimationBuilder result = AnimationBuilder();
+    LightBuilder result = LightBuilder();
     int i = 0;
     while (i < n)
     {
@@ -112,18 +112,18 @@ struct AnimationBuilder
     return then(result.machine);
   }
 
-  AnimationBuilder repeatUntil(std::function<bool()> p) const
+  LightBuilder repeatUntil(std::function<bool()> p) const
   {
     return then(new RepeatUntil(p, machine));
   }
 
-  AnimationBuilder setBrightness(int b) const
+  LightBuilder setBrightness(int b) const
   {
     return call([this, b]()
                 { BRIGHTNESS = b; });
   }
 
-  AnimationBuilder setPixel(int pos, CRGB color) const
+  LightBuilder setPixel(int pos, CRGB color) const
   {
     return call([this, pos, color]()
                 {
@@ -131,7 +131,7 @@ struct AnimationBuilder
         LED_ARRAY[pos] = color; });
   }
 
-  AnimationBuilder slice(CRGB color, int start, int end) const
+  LightBuilder slice(CRGB color, int start, int end) const
   {
     return call([this, color, start, end]()
                 {
@@ -142,7 +142,7 @@ struct AnimationBuilder
       } });
   }
 
-  AnimationBuilder unsetPixel(int pos) const
+  LightBuilder unsetPixel(int pos) const
   {
     return call([this, pos]()
                 {
@@ -150,41 +150,40 @@ struct AnimationBuilder
         LED_ARRAY[pos] = CRGB::Black; });
   }
 
-  AnimationBuilder clear() const
+  LightBuilder clear() const
   {
     return call([this]()
                 { fl::fill_solid(LED_ARRAY, NUM_LEDS, CRGB::Black); });
   }
 
-  AnimationBuilder fill(CRGB color) const
+  LightBuilder fill(CRGB color) const
   {
     return call([this, color]()
                 { fl::fill_solid(LED_ARRAY, NUM_LEDS, color); });
   }
 
-  AnimationBuilder fadeBy(uint8_t amount) const
+  LightBuilder fadeBy(uint8_t amount) const
   {
-    return effect([this, amount]()
-                  { fl::fadeToBlackBy(LED_ARRAY, NUM_LEDS, amount); });
+    return call([this, amount]()
+                { fl::fadeToBlackBy(LED_ARRAY, NUM_LEDS, amount); });
   }
 
-  AnimationBuilder glitch() const
+  LightBuilder glitch(CRGB colors[6]) const
   {
-    return effect([this]()
-                  {
-      if (random8() > 240) {
-        int idx = random16(NUM_LEDS);
-        LED_ARRAY[idx] = CRGB::White;
-      } });
+    return call([this, colors]()
+                {
+                  int idx = random16(NUM_LEDS);
+                  int colorIdx = random16(0, 6);
+                  LED_ARRAY[idx] = colors[colorIdx]; });
   }
 
-  AnimationBuilder rainbow() const
+  LightBuilder rainbow() const
   {
     return effect([this]()
                   { fl::fill_rainbow(LED_ARRAY, NUM_LEDS, 0, 7); });
   }
 
-  AnimationBuilder pride() const
+  LightBuilder pride() const
   {
     return effect([this]()
                   {
@@ -227,14 +226,14 @@ struct AnimationBuilder
                     } });
   }
 
-  AnimationBuilder juggle() const
+  LightBuilder juggle() const
   {
     return any(
-        [](const AnimationBuilder &builder)
+        [](const LightBuilder &builder)
         {
           return builder.fadeBy(55);
         },
-        [](const AnimationBuilder &builder)
+        [](const LightBuilder &builder)
         {
           return builder.effect([]()
                                 {
@@ -246,14 +245,14 @@ struct AnimationBuilder
         });
   }
 
-  AnimationBuilder sliceJuggle(int start, int end) const
+  LightBuilder sliceJuggle(int start, int end) const
   {
     return any(
-        [](const AnimationBuilder &builder)
+        [](const LightBuilder &builder)
         {
           return builder.fadeBy(55);
         },
-        [start, end](const AnimationBuilder &builder)
+        [start, end](const LightBuilder &builder)
         {
           return builder.effect([start, end]()
                                 {
@@ -265,7 +264,129 @@ struct AnimationBuilder
         });
   }
 
-  AnimationBuilder draw_line_h(int y, CRGB color) const
+  LightBuilder rainbowGlitter() const
+  {
+    return any(
+        [](const LightBuilder &builder)
+        {
+          return builder.rainbow();
+        },
+        [](const LightBuilder &builder)
+        {
+          return builder.addGlitter(80, CRGB::White);
+        });
+  }
+
+  LightBuilder addGlitter(fract8 chanceOfGlitter, CRGB color) const
+  {
+    return effect([chanceOfGlitter, color]()
+                  {
+                    if (random8() < chanceOfGlitter)
+                    {
+                      LED_ARRAY[random16(NUM_LEDS)] += color;
+                    } });
+  }
+
+  LightBuilder confetti() const
+  {
+    return effect([]()
+                  {
+                    static uint8_t gHue = 0;
+                    fl::fadeToBlackBy(LED_ARRAY, NUM_LEDS, 10);
+                    int pos = random16(NUM_LEDS);
+                    LED_ARRAY[pos] += CHSV(gHue + random8(64), 200, 255);
+                    gHue++; });
+  }
+
+  LightBuilder sinelon() const
+  {
+    return effect([]()
+                  {
+                    static uint8_t gHue = 0;
+                    fl::fadeToBlackBy(LED_ARRAY, NUM_LEDS, 20);
+                    int pos = beatsin16(13, 0, NUM_LEDS - 1);
+                    LED_ARRAY[pos] += CHSV(gHue, 255, 192);
+                    gHue++; });
+  }
+
+  LightBuilder bpm(int bpm) const
+  {
+    return effect([this, bpm]()
+                  {
+                    int gHue = 0;
+                    uint8_t BeatsPerMinute = bpm;
+                    CRGBPalette16 palette = PartyColors_p;
+                    uint8_t beat = beatsin8(BeatsPerMinute, 64, 255);
+                    for (int i = 0; i < NUM_LEDS; i++) {  //9948
+                      LED_ARRAY[i] = ColorFromPalette(palette, gHue + (i * 2), beat - gHue + (i * 10));
+                    } });
+  }
+
+  LightBuilder shower() const
+  {
+    return effect([]()
+                  {
+                    static uint8_t gHue = 0;
+                    for (int i = 0; i < NUM_LEDS; i++) {
+                      LED_ARRAY[i] = CHSV(gHue, 255, 255);
+                      gHue += 8;
+                    } });
+  }
+
+  LightBuilder fire(CRGB color, int size, int trail, bool random) const
+  {
+    return effect([this, color, size, trail, random]()
+                  {
+                    fl::fadeToBlackBy(LED_ARRAY, NUM_LEDS, trail);
+                    for (int j = 0; j < size; j++) {
+                      if ((j < NUM_LEDS) && (j >= 0)) {
+                        LED_ARRAY[j] = color;
+                      }
+                    }
+                    if (random) {
+                      for (int j = 0; j < NUM_LEDS; j++) {
+                        if ((random8() < 128)) {
+                          LED_ARRAY[j].fadeToBlackBy(trail);
+                        }
+                      }
+                    } });
+  }
+
+  LightBuilder calm_wave(CRGB color, int startPos, int tailLength, int speed) const
+  {
+    return effect([this, color, startPos, tailLength, speed]()
+                  {
+                    static int pos = startPos;
+                    fl::fadeToBlackBy(LED_ARRAY, NUM_LEDS, 50);
+                    for (int j = 0; j < tailLength; j++) {
+                      if ((pos - j < NUM_LEDS) && (pos - j >= 0)) {
+                        LED_ARRAY[pos - j] = color;
+                      }
+                    }
+                    pos += speed;
+                    if (pos >= NUM_LEDS + tailLength) {
+                      pos = -tailLength;
+                    } });
+  }
+
+  LightBuilder commet(CRGB color, int startPos, int tailLength, int speed) const
+  {
+    return effect([this, color, startPos, tailLength, speed]()
+                  {
+                    static int pos = startPos;
+                    fl::fadeToBlackBy(LED_ARRAY, NUM_LEDS, 50);
+                    for (int j = 0; j < tailLength; j++) {
+                      if ((pos - j < NUM_LEDS) && (pos - j >= 0)) {
+                        LED_ARRAY[pos - j] = color;
+                      }
+                    }
+                    pos += speed;
+                    if (pos >= NUM_LEDS + tailLength) {
+                      pos = -tailLength;
+                    } });
+  }
+
+  LightBuilder draw_line_h(int y, CRGB color) const
   {
     return call([this, y, color]()
                 {
@@ -275,7 +396,7 @@ struct AnimationBuilder
                     } });
   }
 
-  AnimationBuilder draw_line_v(int x, CRGB color) const
+  LightBuilder draw_line_v(int x, CRGB color) const
   {
     return call([this, x, color]()
                 {
@@ -294,101 +415,53 @@ struct AnimationBuilder
   {
     FastLED.setBrightness(BRIGHTNESS);
     FastLED.show();
-    FastLED.delay(60);
+    FastLED.delay(100);
   }
 };
 
-AnimationBuilder animation;
+LightBuilder shine_a_light;
+StateMachine *the_light;
 
 void setup()
 {
   FastLED.addLeds<WS2812B, LED_PIN, GRB>(LED_ARRAY, NUM_LEDS);
 
-  program = animation
-                .fill(CRGB::OrangeRed)
-                .wait(4000)
+  the_light = shine_a_light
+                  .race(
+                      [](const LightBuilder &on_fire)
+                      {
+                        return on_fire.all(
+                            [](const LightBuilder &fuel)
+                            {
+                              return fuel.fire(CRGB::DarkRed, 59, 20, true);
+                            },
+                            [](const LightBuilder &spark)
+                            {
+                              return spark.addGlitter(50, CRGB::Gold);
+                            });
+                      },
+                      [](const LightBuilder &cooler)
+                      {
+                        return cooler
+                            .wait(1000)
+                            .repeat([](const LightBuilder &keep_going, const int &i)
+                                    { 
+                                    CRGB colors[6] = {CRGB::Blue, CRGB::DeepSkyBlue, CRGB::LawnGreen, CRGB::Aqua, CRGB::ForestGreen, CRGB::Purple};
+                                    return keep_going.glitch(colors).wait(300); }, 100)
+                            .wait(1000)
+                            .fadeBy(50);
+                      })
 
-                .group([](const AnimationBuilder &rainbowGroupH)
-                       { return rainbowGroupH
-                             .repeat([](const AnimationBuilder &horizontal_rainbow, const int &i)
-                                     {
-                                        CRGB rainbowColors[7] = {CRGB::Red, CRGB::Orange, CRGB::Yellow, CRGB::Green, CRGB::Blue, CRGB::Indigo, CRGB::Violet};
-                                        return horizontal_rainbow
-                                            .draw_line_h(i, rainbowColors[i])
-                                            .wait(300); },
-                                     7)
-                             .clear()
-                             .repeat(4); })
-
-                .group([](const AnimationBuilder &rainbowGroupV)
-                       { return rainbowGroupV
-                             .repeat([](const AnimationBuilder &vertical_rainbow, const int &i)
-                                     {
-                                        CRGB rainbowColors[4] = {CRGB::Red, CRGB::Orange, CRGB::Indigo, CRGB::Violet};
-                                        return vertical_rainbow
-                                            .draw_line_v(i, rainbowColors[i])
-                                            .wait(300); },
-                                     4)
-                             .clear()
-                             .repeat(7); })
-
-                .race(
-                    [](const AnimationBuilder &fst)
-                    {
-                      return fst.slice(CRGB::Green, 16, 28).wait(5000);
-                    },
-                    [](const AnimationBuilder &snd)
-                    {
-                      return snd.sliceJuggle(0, 16);
-                    })
-
-                .forkJoin(
-                    [](const AnimationBuilder &main)
-                    {
-                      return main
-                          .fill(CRGB::Orange)
-                          .wait(3000)
-
-                          .fill(CRGB::Red)
-                          .wait(2000)
-                          .fill(CRGB::White)
-                          .wait(2000)
-                          .fill(CRGB::Blue)
-                          .wait(2000)
-                          .repeat(3);
-                    },
-                    [](const AnimationBuilder &side)
-                    {
-                      return side.juggle();
-                    })
-
-                .clear()
-                .wait(500)
-
-                .race(
-                    [](const AnimationBuilder &main)
-                    {
-                      return main
-                          .slice(CRGB::Red, 16, 28)
-                          .slice(CRGB::White, 8, 16)
-                          .slice(CRGB::Blue, 0, 8)
-                          .wait(8000);
-                    },
-                    [](const AnimationBuilder &side)
-                    {
-                      return side.wait(5000).fadeBy(100);
-                    })
-
-                .pride()
-
-                .build();
+                  .calm_wave(CRGB::LightBlue, 0, 10, 1)
+                  
+                  .build();
 }
 
 void loop()
 {
-  if (program->busy)
+  if (the_light->busy)
   {
-    program->update();
+    the_light->update();
   }
-  animation.apply();
+  shine_a_light.apply();
 }
